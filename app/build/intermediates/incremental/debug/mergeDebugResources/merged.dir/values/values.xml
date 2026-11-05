@@ -205,10 +205,6 @@
     <string name="default_popup_window_title" ns1:ignore="ExtraTranslation">"Pop-Up Window"</string>
     <string name="dropdown_menu">"Dropdown menu"</string>
     <string name="dual_sb_bottom_height">Bottom Row Height: %d dp</string>
-    <string name="dual_sb_noti_placement">Notification Placement</string>
-    <string name="dual_sb_noti_placement_desc">Place notifications on the bottom row to prevent them from being cut off by the camera punch-hole.</string>
-    <string name="dual_sb_row_bottom">Bottom Row (Recommended)</string>
-    <string name="dual_sb_row_top">Top Row</string>
     <string name="dual_sb_summary">Splits the status bar into two separate rows: Row 1 for system status &amp; clock, Row 2 for expanded notifications and widgets.</string>
     <string name="dual_sb_title">Dual Status Bar (Two Rows)</string>
     <string name="dual_sb_top_height">Top Row Height: %d dp</string>
@@ -216,9 +212,8 @@
     <string name="indeterminate">Partially checked</string>
     <string name="info_desc">Hooks Samsung SystemUI\'s IndicatorBasicGardener, PhoneStatusBarViewController, and NotificationIconContainer to provide custom notification limits and a 2-Row Dual Status Bar.</string>
     <string name="info_title">How it works</string>
-    <string name="item_clock">Clock</string>
     <string name="item_notifications">Current notifications</string>
-    <string name="item_ongoing_call">Ongoing call</string>
+    <string name="item_now_bar">Now Bar</string>
     <string name="item_status_icons">Status Icons</string>
     <string name="m3c_bottom_sheet_collapse_description">Collapse bottom sheet</string>
     <string name="m3c_bottom_sheet_dismiss_description">Dismiss bottom sheet</string>
@@ -299,7 +294,7 @@
     <string name="restart_success">SystemUI restarted successfully</string>
     <string name="restart_systemui">Restart SystemUI</string>
     <string name="restart_systemui_desc">Restart SystemUI to immediately apply changes (requires root).</string>
-    <string name="sb_positions_summary">Customize the exact position for clock, ongoing call, notifications, and status icons across both rows.</string>
+    <string name="sb_positions_summary">Customize the position for Now Bar, notifications, and status icons across both rows.</string>
     <string name="sb_positions_title">Status Bar Items Positions</string>
     <string name="select_position">Select Position</string>
     <string name="selected">Selected</string>

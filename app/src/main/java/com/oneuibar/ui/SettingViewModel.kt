@@ -80,23 +80,9 @@ class SettingViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun setDualStatusBarNotificationRow(row: Int) {
+    fun setNowBarPosition(pos: Int) {
         viewModelScope.launch {
-            dataStore.updateData { it.copy(dualStatusBarNotificationRow = row) }
-            notifySystemUI()
-        }
-    }
-
-    fun setClockPosition(pos: Int) {
-        viewModelScope.launch {
-            dataStore.updateData { it.copy(clockPosition = pos) }
-            notifySystemUI()
-        }
-    }
-
-    fun setOngoingCallPosition(pos: Int) {
-        viewModelScope.launch {
-            dataStore.updateData { it.copy(ongoingCallPosition = pos) }
+            dataStore.updateData { it.copy(nowBarPosition = pos, ongoingCallPosition = pos) }
             notifySystemUI()
         }
     }

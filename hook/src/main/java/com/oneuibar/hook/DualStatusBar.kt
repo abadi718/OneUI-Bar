@@ -347,45 +347,31 @@ object DualStatusBar {
             val bottomCenterSlot = bottomRow.findViewWithTag<LinearLayout>(TAG_SLOT_CENTER_BOTTOM)
             val bottomRightSlot = bottomRow.findViewWithTag<LinearLayout>(TAG_SLOT_RIGHT_BOTTOM)
 
-            // 4. Position Clock:
-            // Target left_clock_container (0x7e0a06d6) which contains the clock View
+            // 4. Clock is intentionally kept 100% stock native in Row 1
             val leftClockContainer = statusBarView.findViewById<ViewGroup>(getId(context, "left_clock_container", 0x7e0a06d6))
             if (leftClockContainer != null) {
-                val clockPos = pref.clockPosition
-                if (isRow2Position(clockPos)) {
-                    val target = when {
-                        isRightPosition(clockPos) -> bottomRightSlot
-                        isCenterPosition(clockPos) -> bottomCenterSlot
-                        else -> bottomLeftSlot
-                    }
-                    if (target != null) {
-                        moveViewToTarget(leftClockContainer, target)
-                    }
-                } else {
-                    // Restore to native parent in Row 1 (status_bar_left_container)
-                    restoreViewToOriginalParent(leftClockContainer)
-                }
+                restoreViewToOriginalParent(leftClockContainer)
             }
 
-            // 5. Position Ongoing Call Chip:
-            var ongoingCall = statusBarView.findViewById<View>(getId(context, "samsung_ongoing_activity_chip_container", 0x7e0a0b26))
-            if (ongoingCall == null) {
-                ongoingCall = statusBarView.findViewById<View>(getId(context, "ongoing_activity_chip_primary", 0x7e0a0924))
+            // 5. Position Now Bar (Ongoing Call, Media, Live Activity Chip):
+            var nowBarView = statusBarView.findViewById<View>(getId(context, "samsung_ongoing_activity_chip_container", 0x7e0a0b26))
+            if (nowBarView == null) {
+                nowBarView = statusBarView.findViewById<View>(getId(context, "ongoing_activity_chip_primary", 0x7e0a0924))
             }
-            if (ongoingCall != null) {
-                val callPos = pref.ongoingCallPosition
-                if (isRow2Position(callPos)) {
+            if (nowBarView != null) {
+                val nowBarPos = pref.nowBarPosition
+                if (isRow2Position(nowBarPos)) {
                     val target = when {
-                        isRightPosition(callPos) -> bottomRightSlot
-                        isCenterPosition(callPos) -> bottomCenterSlot
+                        isRightPosition(nowBarPos) -> bottomRightSlot
+                        isCenterPosition(nowBarPos) -> bottomCenterSlot
                         else -> bottomLeftSlot
                     }
                     if (target != null) {
-                        moveViewToTarget(ongoingCall, target)
+                        moveViewToTarget(nowBarView, target)
                     }
                 } else {
                     // Restore to native parent in Row 1
-                    restoreViewToOriginalParent(ongoingCall)
+                    restoreViewToOriginalParent(nowBarView)
                 }
             }
 

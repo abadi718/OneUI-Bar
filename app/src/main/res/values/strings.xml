@@ -19,16 +19,11 @@
     <string name="dual_sb_summary">Splits the status bar into two separate rows: Row 1 for system status &amp; clock, Row 2 for expanded notifications and widgets.</string>
     <string name="dual_sb_top_height">Top Row Height: %d dp</string>
     <string name="dual_sb_bottom_height">Bottom Row Height: %d dp</string>
-    <string name="dual_sb_noti_placement">Notification Placement</string>
-    <string name="dual_sb_noti_placement_desc">Place notifications on the bottom row to prevent them from being cut off by the camera punch-hole.</string>
-    <string name="dual_sb_row_top">Top Row</string>
-    <string name="dual_sb_row_bottom">Bottom Row (Recommended)</string>
 
     <!-- Status Bar Item Positions Strings -->
     <string name="sb_positions_title">Status Bar Items Positions</string>
-    <string name="sb_positions_summary">Customize the exact position for clock, ongoing call, notifications, and status icons across both rows.</string>
-    <string name="item_clock">Clock</string>
-    <string name="item_ongoing_call">Ongoing call</string>
+    <string name="sb_positions_summary">Customize the position for Now Bar, notifications, and status icons across both rows.</string>
+    <string name="item_now_bar">Now Bar</string>
     <string name="item_notifications">Current notifications</string>
     <string name="item_status_icons">Status Icons</string>
     <string name="select_position">Select Position</string>

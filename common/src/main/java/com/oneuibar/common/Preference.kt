@@ -49,10 +49,11 @@ data class Preference(
     val dualStatusBarBottomHeightDp: Int = DEFAULT_BOTTOM_HEIGHT_DP,
     val dualStatusBarNotificationRow: Int = 1, // 0 = Top, 1 = Bottom (legacy toggle)
     // Custom View Positions
-    val clockPosition: Int = StatusBarPosition.LEFT_TOP,
-    val ongoingCallPosition: Int = StatusBarPosition.LEFT_TOP,
+    val nowBarPosition: Int = StatusBarPosition.LEFT_TOP,
     val notificationPosition: Int = StatusBarPosition.LEFT_BOTTOM,
-    val statusIconsPosition: Int = StatusBarPosition.RIGHT_TOP
+    val statusIconsPosition: Int = StatusBarPosition.RIGHT_TOP,
+    val ongoingCallPosition: Int = StatusBarPosition.LEFT_TOP, // legacy alias for nowBarPosition
+    val clockPosition: Int = StatusBarPosition.LEFT_TOP // legacy
 ) {
     companion object {
         const val FILE_NAME = "preference.json"

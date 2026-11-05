@@ -257,42 +257,6 @@ fun SettingScreen(
                                 )
                             }
 
-                            // Notification Placement Switcher
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.dual_sb_noti_placement),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = stringResource(R.string.dual_sb_noti_placement_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    FilledTonalButton(
-                                        onClick = { viewModel.setDualStatusBarNotificationRow(1) },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.dual_sb_row_bottom),
-                                            fontWeight = if (preference.dualStatusBarNotificationRow == 1) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    }
-                                    Button(
-                                        onClick = { viewModel.setDualStatusBarNotificationRow(0) },
-                                        enabled = preference.dualStatusBarNotificationRow != 0,
-                                        modifier = Modifier.weight(0.7f)
-                                    ) {
-                                        Text(stringResource(R.string.dual_sb_row_top))
-                                    }
-                                }
-                            }
-
                             // Status Bar Items Positions Section (ATN PRO style)
                             Column(
                                 modifier = Modifier
@@ -318,15 +282,9 @@ fun SettingScreen(
                                 Spacer(modifier = Modifier.height(6.dp))
 
                                 PositionRowItem(
-                                    title = stringResource(R.string.item_clock),
-                                    positionName = StatusBarPosition.getDisplayName(preference.clockPosition),
-                                    onClick = { activeDialogItem = "clock" }
-                                )
-
-                                PositionRowItem(
-                                    title = stringResource(R.string.item_ongoing_call),
-                                    positionName = StatusBarPosition.getDisplayName(preference.ongoingCallPosition),
-                                    onClick = { activeDialogItem = "call" }
+                                    title = stringResource(R.string.item_now_bar),
+                                    positionName = StatusBarPosition.getDisplayName(preference.nowBarPosition),
+                                    onClick = { activeDialogItem = "nowbar" }
                                 )
 
                                 PositionRowItem(
@@ -525,15 +483,10 @@ fun SettingScreen(
             val onSelect: (Int) -> Unit
 
             when (itemKey) {
-                "clock" -> {
-                    titleRes = R.string.item_clock
-                    currentPos = preference.clockPosition
-                    onSelect = { pos -> viewModel.setClockPosition(pos) }
-                }
-                "call" -> {
-                    titleRes = R.string.item_ongoing_call
-                    currentPos = preference.ongoingCallPosition
-                    onSelect = { pos -> viewModel.setOngoingCallPosition(pos) }
+                "nowbar" -> {
+                    titleRes = R.string.item_now_bar
+                    currentPos = preference.nowBarPosition
+                    onSelect = { pos -> viewModel.setNowBarPosition(pos) }
                 }
                 "notif" -> {
                     titleRes = R.string.item_notifications
