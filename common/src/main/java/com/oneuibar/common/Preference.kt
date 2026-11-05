@@ -45,8 +45,8 @@ data class Preference(
     val statusBarMaxNotificationIcons: Int = DEFAULT_ICONS,
     // Dual Status Bar
     val enableDualStatusBar: Boolean = false,
-    val dualStatusBarTopHeightDp: Int = DEFAULT_ROW_HEIGHT_DP,
-    val dualStatusBarBottomHeightDp: Int = DEFAULT_ROW_HEIGHT_DP,
+    val dualStatusBarTopHeightDp: Int = DEFAULT_TOP_HEIGHT_DP,
+    val dualStatusBarBottomHeightDp: Int = DEFAULT_BOTTOM_HEIGHT_DP,
     val dualStatusBarNotificationRow: Int = 1, // 0 = Top, 1 = Bottom (legacy toggle)
     // Custom View Positions
     val clockPosition: Int = StatusBarPosition.LEFT_TOP,
@@ -60,7 +60,9 @@ data class Preference(
         const val MAX_ICONS = 20
         const val DEFAULT_ICONS = 4
         const val MIN_ROW_HEIGHT_DP = 16
-        const val MAX_ROW_HEIGHT_DP = 40
-        const val DEFAULT_ROW_HEIGHT_DP = 24
+        const val MAX_ROW_HEIGHT_DP = 70
+        const val DEFAULT_TOP_HEIGHT_DP = 36
+        const val DEFAULT_BOTTOM_HEIGHT_DP = 28
+        const val DEFAULT_ROW_HEIGHT_DP = 32
     }
 }
