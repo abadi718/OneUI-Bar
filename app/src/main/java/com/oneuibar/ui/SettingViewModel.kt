@@ -86,4 +86,32 @@ class SettingViewModel(application: Application) : AndroidViewModel(application)
             notifySystemUI()
         }
     }
+
+    fun setClockPosition(pos: Int) {
+        viewModelScope.launch {
+            dataStore.updateData { it.copy(clockPosition = pos) }
+            notifySystemUI()
+        }
+    }
+
+    fun setOngoingCallPosition(pos: Int) {
+        viewModelScope.launch {
+            dataStore.updateData { it.copy(ongoingCallPosition = pos) }
+            notifySystemUI()
+        }
+    }
+
+    fun setNotificationPosition(pos: Int) {
+        viewModelScope.launch {
+            dataStore.updateData { it.copy(notificationPosition = pos) }
+            notifySystemUI()
+        }
+    }
+
+    fun setStatusIconsPosition(pos: Int) {
+        viewModelScope.launch {
+            dataStore.updateData { it.copy(statusIconsPosition = pos) }
+            notifySystemUI()
+        }
+    }
 }
