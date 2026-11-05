@@ -1,0 +1,22 @@
+[
+    {
+        "merged": "com.oneuibar.app-debug-32:/mipmap-anydpi_ic_launcher_round.xml.flat",
+        "source": "com.oneuibar.app-main-34:/mipmap-anydpi/ic_launcher_round.xml"
+    },
+    {
+        "merged": "com.oneuibar.app-debug-32:/drawable_ic_launcher_background.xml.flat",
+        "source": "com.oneuibar.app-main-34:/drawable/ic_launcher_background.xml"
+    },
+    {
+        "merged": "com.oneuibar.app-debug-32:/drawable_notifications.xml.flat",
+        "source": "com.oneuibar.app-main-34:/drawable/notifications.xml"
+    },
+    {
+        "merged": "com.oneuibar.app-debug-32:/drawable_ic_launcher_foreground.xml.flat",
+        "source": "com.oneuibar.app-main-34:/drawable/ic_launcher_foreground.xml"
+    },
+    {
+        "merged": "com.oneuibar.app-debug-32:/mipmap-anydpi_ic_launcher.xml.flat",
+        "source": "com.oneuibar.app-main-34:/mipmap-anydpi/ic_launcher.xml"
+    }
+]

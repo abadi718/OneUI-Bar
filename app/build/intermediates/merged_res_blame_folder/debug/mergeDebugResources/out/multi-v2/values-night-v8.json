@@ -1,0 +1,26 @@
+{
+    "logs": [
+        {
+            "outputFile": "com.oneuibar.app-mergeDebugResources-30:/values-night-v8/values-night-v8.xml",
+            "map": [
+                {
+                    "source": "/home/faisal/Documents/OneUI Bar/app/src/main/res/values-night/themes.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endColumns": "79",
+                        "endOffsets": "130"
+                    },
+                    "to": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endColumns": "78",
+                        "endOffsets": "129"
+                    }
+                }
+            ]
+        }
+    ]
+}
