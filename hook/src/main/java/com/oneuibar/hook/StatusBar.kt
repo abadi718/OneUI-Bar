@@ -39,9 +39,7 @@ object StatusBar {
                         Int::class.javaPrimitiveType
                     )
                 ).intercept { chain ->
-                    val newArgs = chain.args.toTypedArray()
-                    newArgs[2] = currentMaxNotificationIcons
-                    chain.proceed(newArgs)
+                    chain.proceed(arrayOf(chain.args[0], chain.args[1], currentMaxNotificationIcons))
                 }
             } catch (t: Throwable) {
                 xlog(t)
@@ -76,9 +74,7 @@ object StatusBar {
                     Int::class.javaPrimitiveType
                 )
             ).intercept { chain ->
-                val newArgs = chain.args.toTypedArray()
-                newArgs[3] = currentMaxNotificationIcons
-                chain.proceed(newArgs)
+                chain.proceed(arrayOf(chain.args[0], chain.args[1], chain.args[2], currentMaxNotificationIcons))
             }
 
             xposedModule.hook(

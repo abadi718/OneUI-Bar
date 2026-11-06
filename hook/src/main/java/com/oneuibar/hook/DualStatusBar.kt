@@ -29,6 +29,7 @@ import java.util.WeakHashMap
 @SuppressLint("PrivateApi", "DiscouragedApi")
 object DualStatusBar {
 
+    private const val TAG = "OneUIBar"
     private const val TAG_BOTTOM_ROW = "OneUIBar_DualStatusBar_BottomRow"
     private const val TAG_SLOT_LEFT_BOTTOM = "OneUIBar_Slot_Left_Bottom"
     private const val TAG_SLOT_CENTER_BOTTOM = "OneUIBar_Slot_Center_Bottom"
@@ -36,6 +37,41 @@ object DualStatusBar {
 
     @Volatile
     var currentPreference: Preference = Preference()
+
+    // Pre-calculated cached pixel heights (Zero float math and zero overhead in hot paths)
+    @Volatile
+    var cachedDensity: Float = 0f
+    @Volatile
+    var cachedTopHeightPx: Int = 0
+    @Volatile
+    var cachedBottomHeightPx: Int = 0
+    @Volatile
+    var cachedTotalHeightPx: Int = 0
+
+    // Cached resource IDs (Resolved once, eliminating repeated Resources.getIdentifier scans)
+    private var idContents: Int = 0
+    private var idLeftContainer: Int = 0
+    private var idCenterContainer: Int = 0
+    private var idRightContainer: Int = 0
+    private var idLeftClockContainer: Int = 0
+    private var idNowBarChipContainer: Int = 0
+    private var idNowBarChipPrimary: Int = 0
+    private var idNotifArea: Int = 0
+
+    // Layout memoization to prevent layout thrashing and feedback loops
+    private data class AppliedState(
+        val enabled: Boolean,
+        val isPortrait: Boolean,
+        val topHeightPx: Int,
+        val bottomHeightPx: Int,
+        val nowBarPos: Int,
+        val notifPos: Int,
+        val iconsPos: Int,
+        val statusBarViewHash: Int
+    )
+
+    @Volatile
+    private var lastAppliedState: AppliedState? = null
 
     private var phoneStatusBarViewRef: WeakReference<ViewGroup>? = null
     private val originalParentsMap = WeakHashMap<View, Pair<ViewGroup, ViewGroup.LayoutParams>>()
@@ -70,8 +106,13 @@ object DualStatusBar {
                     StatusBar.currentMaxNotificationIcons = newPref.statusBarMaxNotificationIcons
 
                     phoneStatusBarViewRef?.get()?.let { statusBarView ->
+                        val viewContext = statusBarView.context ?: return@let
+                        updateCachedHeights(viewContext, newPref)
+                        lastAppliedState = null // Invalidate state cache to force live re-application
+
                         statusBarView.post {
-                            applyDualStatusBarLayout(statusBarView, currentPreference)
+                            val isPortrait = viewContext.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+                            applyDualStatusBarLayout(statusBarView, currentPreference, isPortrait)
                             statusBarView.requestLayout()
                         }
                     }
@@ -84,7 +125,7 @@ object DualStatusBar {
                 context.registerReceiver(receiver, filter)
             }
         } catch (t: Throwable) {
-            android.util.Log.e("OneUIBar", "applyDualStatusBarLayout error", t)
+            android.util.Log.e(TAG, "registerPreferenceReceiver error", t)
         }
     }
 
@@ -97,17 +138,14 @@ object DualStatusBar {
                 systemBarUtilsClass.getDeclaredMethod("getStatusBarHeight", Context::class.java)
             ).intercept { chain ->
                 val originalHeight = chain.proceed() as Int
-                val context = chain.args[0] as? Context ?: return@intercept originalHeight
                 val pref = currentPreference
                 if (!pref.enableDualStatusBar) return@intercept originalHeight
 
+                val context = chain.args[0] as? Context ?: return@intercept originalHeight
                 val orientation = context.resources.configuration.orientation
                 if (orientation != Configuration.ORIENTATION_PORTRAIT) return@intercept originalHeight
 
-                val density = context.resources.displayMetrics.density
-                val topHeightPx = (pref.dualStatusBarTopHeightDp * density).toInt()
-                val bottomHeightPx = (pref.dualStatusBarBottomHeightDp * density).toInt()
-                topHeightPx + bottomHeightPx
+                if (cachedTotalHeightPx > 0) cachedTotalHeightPx else originalHeight
             }
 
             xposedModule.hook(
@@ -118,23 +156,19 @@ object DualStatusBar {
                 )
             ).intercept { chain ->
                 val originalHeight = chain.proceed() as Int
-                val context = chain.args[0] as? Context ?: return@intercept originalHeight
-                val rotation = chain.args[1] as Int
                 val pref = currentPreference
                 if (!pref.enableDualStatusBar) return@intercept originalHeight
 
+                val rotation = chain.args[1] as Int
                 // Surface.ROTATION_0 = 0, Surface.ROTATION_180 = 2 (Portrait)
                 if (rotation != Surface.ROTATION_0 && rotation != Surface.ROTATION_180) {
                     return@intercept originalHeight
                 }
 
-                val density = context.resources.displayMetrics.density
-                val topHeightPx = (pref.dualStatusBarTopHeightDp * density).toInt()
-                val bottomHeightPx = (pref.dualStatusBarBottomHeightDp * density).toInt()
-                topHeightPx + bottomHeightPx
+                if (cachedTotalHeightPx > 0) cachedTotalHeightPx else originalHeight
             }
         } catch (t: Throwable) {
-            android.util.Log.e("OneUIBar", "applyDualStatusBarLayout error", t)
+            android.util.Log.e(TAG, "hookSystemBarUtils error", t)
         }
     }
 
@@ -160,45 +194,36 @@ object DualStatusBar {
                 val model = chain.args[0]
                 val pref = currentPreference
 
-                if (gardenName == "PhoneStatusBarViewController" && pref.enableDualStatusBar) {
-                    try {
-                        val gardenView = gardener.reflect["gardenView"]
-                        val statusBarView = (gardenView?.reflect?.get("mView") as? ViewGroup)
-                            ?: (gardener.reflect["heightContainer"] as? ViewGroup)
-                        val context = statusBarView?.context
-                        if (context != null &&
-                            context.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-                        ) {
-                            val density = context.resources.displayMetrics.density
-                            val topHeightPx = (pref.dualStatusBarTopHeightDp * density).toInt()
-                            val bottomHeightPx = (pref.dualStatusBarBottomHeightDp * density).toInt()
-                            model.reflect["totalHeight"] = topHeightPx + bottomHeightPx
-                        }
-                    } catch (t: Throwable) {
-                        xlog(t)
-                    }
-                }
-
-                val result = chain.proceed()
-
                 if (gardenName == "PhoneStatusBarViewController") {
                     try {
                         val gardenView = gardener.reflect["gardenView"]
                         val statusBarView = (gardenView?.reflect?.get("mView") as? ViewGroup)
                             ?: (gardener.reflect["heightContainer"] as? ViewGroup)
-                        if (statusBarView != null) {
+                        val context = statusBarView?.context
+
+                        if (context != null) {
+                            ensureResourceIds(context)
+                            updateCachedHeights(context, pref)
+                            val isPortrait = context.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+
+                            if (pref.enableDualStatusBar && isPortrait) {
+                                model.reflect["totalHeight"] = cachedTotalHeightPx
+                            }
+
                             phoneStatusBarViewRef = WeakReference(statusBarView)
-                            applyDualStatusBarLayout(statusBarView, currentPreference)
+                            // BATTERY OPTIMIZATION: Only apply if configuration / settings actually changed!
+                            // Never trigger redundant layouts or layoutParams updates inside updateGarden!
+                            applyDualStatusBarLayoutIfDirty(statusBarView, pref, isPortrait)
                         }
                     } catch (t: Throwable) {
                         xlog(t)
                     }
                 }
 
-                result
+                chain.proceed()
             }
         } catch (t: Throwable) {
-            android.util.Log.e("OneUIBar", "applyDualStatusBarLayout error", t)
+            android.util.Log.e(TAG, "hookIndicatorGardener error", t)
         }
     }
 
@@ -217,7 +242,13 @@ object DualStatusBar {
                     val statusBarView = controller.reflect["mView"] as? ViewGroup
                     if (statusBarView != null) {
                         phoneStatusBarViewRef = WeakReference(statusBarView)
-                        applyDualStatusBarLayout(statusBarView, currentPreference)
+                        val context = statusBarView.context
+                        if (context != null) {
+                            ensureResourceIds(context)
+                            updateCachedHeights(context, currentPreference)
+                            val isPortrait = context.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+                            applyDualStatusBarLayout(statusBarView, currentPreference, isPortrait)
+                        }
                     }
                 } catch (t: Throwable) {
                     xlog(t)
@@ -225,26 +256,120 @@ object DualStatusBar {
                 result
             }
         } catch (t: Throwable) {
-            android.util.Log.e("OneUIBar", "applyDualStatusBarLayout error", t)
+            android.util.Log.e(TAG, "hookPhoneStatusBarViewController error", t)
         }
     }
 
-    fun applyDualStatusBarLayout(statusBarView: ViewGroup, pref: Preference) {
+    private fun updateCachedHeights(context: Context, pref: Preference) {
+        val density = context.resources.displayMetrics.density
+        cachedDensity = density
+        val topPx = (pref.dualStatusBarTopHeightDp * density).toInt()
+        val bottomPx = (pref.dualStatusBarBottomHeightDp * density).toInt()
+        cachedTopHeightPx = topPx
+        cachedBottomHeightPx = bottomPx
+        cachedTotalHeightPx = topPx + bottomPx
+    }
+
+    private fun ensureResourceIds(context: Context) {
+        if (idContents != 0) return
+        idContents = getId(context, "status_bar_contents", 0x7e0a0d58)
+        idLeftContainer = getId(context, "status_bar_left_container", 0x7e0a0d5d)
+        idCenterContainer = getId(context, "status_bar_center_container", 0x7e0a0d56)
+        idRightContainer = getId(context, "system_icon_area", 0x7e0a0e80)
+        idLeftClockContainer = getId(context, "left_clock_container", 0x7e0a06d6)
+        idNowBarChipContainer = getId(context, "samsung_ongoing_activity_chip_container", 0x7e0a0b26)
+        idNowBarChipPrimary = getId(context, "ongoing_activity_chip_primary", 0x7e0a0924)
+        idNotifArea = getId(context, "notification_icon_area", 0x7e0a08ec)
+    }
+
+    private fun applyDualStatusBarLayoutIfDirty(
+        statusBarView: ViewGroup,
+        pref: Preference,
+        isPortrait: Boolean
+    ) {
+        val viewHash = System.identityHashCode(statusBarView)
+        val currentState = AppliedState(
+            enabled = pref.enableDualStatusBar,
+            isPortrait = isPortrait,
+            topHeightPx = cachedTopHeightPx,
+            bottomHeightPx = cachedBottomHeightPx,
+            nowBarPos = pref.nowBarPosition,
+            notifPos = pref.notificationPosition,
+            iconsPos = pref.statusIconsPosition,
+            statusBarViewHash = viewHash
+        )
+
+        // If layout state has not changed, return immediately without touching views
+        if (lastAppliedState == currentState) {
+            // Check dynamic child views (Now Bar / Notifications) only if they need to be moved to Row 2
+            // but are not yet in their target slot
+            checkDynamicChildrenPlacement(statusBarView, pref)
+            return
+        }
+
+        applyDualStatusBarLayout(statusBarView, pref, isPortrait)
+        lastAppliedState = currentState
+    }
+
+    private fun checkDynamicChildrenPlacement(statusBarView: ViewGroup, pref: Preference) {
+        if (!pref.enableDualStatusBar) return
+        val contents = statusBarView.findViewById<ViewGroup>(idContents) as? RelativeLayout ?: return
+        val bottomRow = contents.findViewWithTag<RelativeLayout>(TAG_BOTTOM_ROW) ?: return
+
+        val bottomLeftSlot = bottomRow.findViewWithTag<LinearLayout>(TAG_SLOT_LEFT_BOTTOM)
+        val bottomCenterSlot = bottomRow.findViewWithTag<LinearLayout>(TAG_SLOT_CENTER_BOTTOM)
+        val bottomRightSlot = bottomRow.findViewWithTag<LinearLayout>(TAG_SLOT_RIGHT_BOTTOM)
+
+        // Check Now Bar chip
+        val nowBarPos = pref.nowBarPosition
+        if (isRow2Position(nowBarPos)) {
+            val target = when {
+                isRightPosition(nowBarPos) -> bottomRightSlot
+                isCenterPosition(nowBarPos) -> bottomCenterSlot
+                else -> bottomLeftSlot
+            }
+            if (target != null) {
+                var nowBarView = statusBarView.findViewById<View>(idNowBarChipContainer)
+                if (nowBarView == null) {
+                    nowBarView = statusBarView.findViewById<View>(idNowBarChipPrimary)
+                }
+                if (nowBarView != null && nowBarView.parent !== target) {
+                    moveViewToTarget(nowBarView, target)
+                }
+            }
+        }
+
+        // Check Notifications Area
+        val notifPos = pref.notificationPosition
+        if (isRow2Position(notifPos)) {
+            val target = when {
+                isRightPosition(notifPos) -> bottomRightSlot
+                isCenterPosition(notifPos) -> bottomCenterSlot
+                else -> bottomLeftSlot
+            }
+            if (target != null) {
+                val notifArea = statusBarView.findViewById<View>(idNotifArea)
+                if (notifArea != null && notifArea.parent !== target) {
+                    moveViewToTarget(notifArea, target)
+                }
+            }
+        }
+    }
+
+    fun applyDualStatusBarLayout(
+        statusBarView: ViewGroup,
+        pref: Preference,
+        isPortrait: Boolean
+    ) {
         try {
             val context = statusBarView.context ?: return
-            val isPortrait = context.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-            val density = context.resources.displayMetrics.density
+            ensureResourceIds(context)
+            updateCachedHeights(context, pref)
 
-            // Resolve Resource IDs dynamically with fallback to public One UI 8.5/9 IDs
-            val contentsId = getId(context, "status_bar_contents", 0x7e0a0d58)
-            val leftContainerId = getId(context, "status_bar_left_container", 0x7e0a0d5d)
-            val centerContainerId = getId(context, "status_bar_center_container", 0x7e0a0d56)
-            val rightContainerId = getId(context, "system_icon_area", 0x7e0a0e80)
-
-            val contents = statusBarView.findViewById<ViewGroup>(contentsId) as? RelativeLayout ?: return
-            val leftContainer = statusBarView.findViewById<ViewGroup>(leftContainerId)
-            val centerContainer = statusBarView.findViewById<ViewGroup>(centerContainerId)
-            val rightContainer = statusBarView.findViewById<ViewGroup>(rightContainerId)
+            val contents = statusBarView.findViewById<ViewGroup>(idContents) as? RelativeLayout ?: return
+            val leftContainer = statusBarView.findViewById<ViewGroup>(idLeftContainer)
+            val centerContainer = statusBarView.findViewById<ViewGroup>(idCenterContainer)
+            val rightContainer = statusBarView.findViewById<ViewGroup>(idRightContainer)
 
             var bottomRow = contents.findViewWithTag<RelativeLayout>(TAG_BOTTOM_ROW)
 
@@ -263,57 +388,40 @@ object DualStatusBar {
             }
 
             // --- DUAL STATUS BAR ACTIVE ---
-            val topHeightPx = (pref.dualStatusBarTopHeightDp * density).toInt()
-            val bottomHeightPx = (pref.dualStatusBarBottomHeightDp * density).toInt()
+            val topHeightPx = cachedTopHeightPx
+            val bottomHeightPx = cachedBottomHeightPx
 
-            // 1. Constrain Samsung native Row 1 containers
-            leftContainer?.let { view ->
-                saveContainerLp(view)
-                val lp = (view.layoutParams as? RelativeLayout.LayoutParams) ?: return@let
-                lp.height = topHeightPx
-                lp.topMargin = 0
-                lp.addRule(RelativeLayout.ALIGN_PARENT_TOP)
-                view.layoutParams = lp
-            }
+            // 1. Constrain Samsung native Row 1 containers (Guarded against layout thrashing)
+            updateContainerLpIfNeeded(
+                view = leftContainer,
+                targetHeight = topHeightPx,
+                targetTopMargin = 0,
+                centerHorizontal = false,
+                alignStart = true,
+                alignEnd = false
+            )
 
-            centerContainer?.let { view ->
-                saveContainerLp(view)
-                val lp = (view.layoutParams as? RelativeLayout.LayoutParams) ?: return@let
-                lp.height = topHeightPx
-                lp.topMargin = 0
-                lp.removeRule(RelativeLayout.CENTER_IN_PARENT)
-                lp.removeRule(RelativeLayout.CENTER_VERTICAL)
-                lp.addRule(RelativeLayout.CENTER_HORIZONTAL)
-                lp.addRule(RelativeLayout.ALIGN_PARENT_TOP)
-                view.layoutParams = lp
-            }
+            updateContainerLpIfNeeded(
+                view = centerContainer,
+                targetHeight = topHeightPx,
+                targetTopMargin = 0,
+                centerHorizontal = true,
+                alignStart = false,
+                alignEnd = false
+            )
 
             // 2. Position Status Icons (system_icon_area):
             // IMPORTANT: Never detach system_icon_area from status_bar_contents!
-            // Adjust its RelativeLayout.LayoutParams to move between Row 1 and Row 2.
-            rightContainer?.let { view ->
-                saveContainerLp(view)
-                val lp = (view.layoutParams as? RelativeLayout.LayoutParams) ?: return@let
-                val isRow2 = isRow2Position(pref.statusIconsPosition)
-                val isLeft = isLeftPosition(pref.statusIconsPosition)
-
-                if (isRow2) {
-                    lp.height = bottomHeightPx
-                    lp.topMargin = topHeightPx
-                } else {
-                    lp.height = topHeightPx
-                    lp.topMargin = 0
-                }
-                lp.addRule(RelativeLayout.ALIGN_PARENT_TOP)
-                if (isLeft) {
-                    lp.removeRule(RelativeLayout.ALIGN_PARENT_END)
-                    lp.addRule(RelativeLayout.ALIGN_PARENT_START)
-                } else {
-                    lp.removeRule(RelativeLayout.ALIGN_PARENT_START)
-                    lp.addRule(RelativeLayout.ALIGN_PARENT_END)
-                }
-                view.layoutParams = lp
-            }
+            val isIconsRow2 = isRow2Position(pref.statusIconsPosition)
+            val isIconsLeft = isLeftPosition(pref.statusIconsPosition)
+            updateContainerLpIfNeeded(
+                view = rightContainer,
+                targetHeight = if (isIconsRow2) bottomHeightPx else topHeightPx,
+                targetTopMargin = if (isIconsRow2) topHeightPx else 0,
+                centerHorizontal = false,
+                alignStart = isIconsLeft,
+                alignEnd = !isIconsLeft
+            )
 
             // 3. Setup Row 2 (Bottom Row) Container
             if (bottomRow == null) {
@@ -348,15 +456,15 @@ object DualStatusBar {
             val bottomRightSlot = bottomRow.findViewWithTag<LinearLayout>(TAG_SLOT_RIGHT_BOTTOM)
 
             // 4. Clock is intentionally kept 100% stock native in Row 1
-            val leftClockContainer = statusBarView.findViewById<ViewGroup>(getId(context, "left_clock_container", 0x7e0a06d6))
+            val leftClockContainer = statusBarView.findViewById<ViewGroup>(idLeftClockContainer)
             if (leftClockContainer != null) {
                 restoreViewToOriginalParent(leftClockContainer)
             }
 
             // 5. Position Now Bar (Ongoing Call, Media, Live Activity Chip):
-            var nowBarView = statusBarView.findViewById<View>(getId(context, "samsung_ongoing_activity_chip_container", 0x7e0a0b26))
+            var nowBarView = statusBarView.findViewById<View>(idNowBarChipContainer)
             if (nowBarView == null) {
-                nowBarView = statusBarView.findViewById<View>(getId(context, "ongoing_activity_chip_primary", 0x7e0a0924))
+                nowBarView = statusBarView.findViewById<View>(idNowBarChipPrimary)
             }
             if (nowBarView != null) {
                 val nowBarPos = pref.nowBarPosition
@@ -370,13 +478,12 @@ object DualStatusBar {
                         moveViewToTarget(nowBarView, target)
                     }
                 } else {
-                    // Restore to native parent in Row 1
                     restoreViewToOriginalParent(nowBarView)
                 }
             }
 
             // 6. Position Current Notifications:
-            val notifArea = statusBarView.findViewById<View>(getId(context, "notification_icon_area", 0x7e0a08ec))
+            val notifArea = statusBarView.findViewById<View>(idNotifArea)
             if (notifArea != null) {
                 val notifPos = pref.notificationPosition
                 if (isRow2Position(notifPos)) {
@@ -389,13 +496,73 @@ object DualStatusBar {
                         moveViewToTarget(notifArea, target)
                     }
                 } else {
-                    // Restore to native parent in Row 1 (start_side_notif_and_chip_container)
                     restoreViewToOriginalParent(notifArea)
                 }
             }
         } catch (t: Throwable) {
-            android.util.Log.e("OneUIBar", "applyDualStatusBarLayout error", t)
+            android.util.Log.e(TAG, "applyDualStatusBarLayout error", t)
         }
+    }
+
+    private fun updateContainerLpIfNeeded(
+        view: View?,
+        targetHeight: Int,
+        targetTopMargin: Int,
+        centerHorizontal: Boolean,
+        alignStart: Boolean,
+        alignEnd: Boolean
+    ) {
+        if (view == null) return
+        val lp = view.layoutParams as? RelativeLayout.LayoutParams ?: return
+        saveContainerLp(view)
+
+        val rules = lp.rules
+        val hasAlignTop = rules[RelativeLayout.ALIGN_PARENT_TOP] != 0
+        val hasCenterHoriz = rules[RelativeLayout.CENTER_HORIZONTAL] != 0
+        val hasAlignStart = rules[RelativeLayout.ALIGN_PARENT_START] != 0
+        val hasAlignEnd = rules[RelativeLayout.ALIGN_PARENT_END] != 0
+
+        val heightMatches = lp.height == targetHeight
+        val marginMatches = lp.topMargin == targetTopMargin
+        val alignTopMatches = hasAlignTop
+        val centerMatches = hasCenterHoriz == centerHorizontal
+        val startMatches = hasAlignStart == alignStart
+        val endMatches = hasAlignEnd == alignEnd
+
+        // BATTERY OPTIMIZATION:
+        // If layout params are already identical, NEVER call view.layoutParams = lp!
+        // Calling setLayoutParams triggers requestLayout() on the whole hierarchy.
+        if (heightMatches && marginMatches && alignTopMatches && centerMatches && startMatches && endMatches) {
+            return
+        }
+
+        lp.height = targetHeight
+        lp.topMargin = targetTopMargin
+        lp.addRule(RelativeLayout.ALIGN_PARENT_TOP)
+
+        if (centerHorizontal) {
+            lp.removeRule(RelativeLayout.CENTER_IN_PARENT)
+            lp.removeRule(RelativeLayout.CENTER_VERTICAL)
+            lp.addRule(RelativeLayout.CENTER_HORIZONTAL)
+        } else {
+            lp.removeRule(RelativeLayout.CENTER_HORIZONTAL)
+        }
+
+        if (alignStart) {
+            lp.removeRule(RelativeLayout.ALIGN_PARENT_END)
+            lp.addRule(RelativeLayout.ALIGN_PARENT_START)
+        } else {
+            lp.removeRule(RelativeLayout.ALIGN_PARENT_START)
+        }
+
+        if (alignEnd) {
+            lp.removeRule(RelativeLayout.ALIGN_PARENT_START)
+            lp.addRule(RelativeLayout.ALIGN_PARENT_END)
+        } else {
+            lp.removeRule(RelativeLayout.ALIGN_PARENT_END)
+        }
+
+        view.layoutParams = lp
     }
 
     private fun setupBottomRowSlots(context: Context, row: RelativeLayout) {
@@ -476,34 +643,33 @@ object DualStatusBar {
     }
 
     private fun moveViewToTarget(view: View, targetSlot: ViewGroup) {
-        if (view.parent != targetSlot) {
-            val currentParent = view.parent as? ViewGroup
-            if (currentParent != null) {
-                if (!originalParentsMap.containsKey(view)) {
-                    originalParentsMap[view] = Pair(currentParent, view.layoutParams)
-                }
-                currentParent.removeView(view)
+        if (view.parent === targetSlot) return
+        val currentParent = view.parent as? ViewGroup
+        if (currentParent != null) {
+            if (!originalParentsMap.containsKey(view)) {
+                originalParentsMap[view] = Pair(currentParent, view.layoutParams)
             }
-            val lp = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            ).apply {
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            targetSlot.addView(view, lp)
+            currentParent.removeView(view)
         }
+        val lp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ).apply {
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        targetSlot.addView(view, lp)
     }
 
     private fun restoreViewToOriginalParent(view: View) {
         val original = originalParentsMap[view] ?: return
         val (originalParent, originalLp) = original
-        if (view.parent != originalParent) {
+        if (view.parent !== originalParent) {
             (view.parent as? ViewGroup)?.removeView(view)
             if (view.parent == null) {
                 originalParent.addView(view, originalLp)
             }
-            originalParentsMap.remove(view)
         }
+        originalParentsMap.remove(view)
     }
 
     private fun restoreAllViews() {
@@ -511,7 +677,7 @@ object DualStatusBar {
         for (entry in entries) {
             val view = entry.key
             val (originalParent, originalLp) = entry.value
-            if (view.parent != originalParent) {
+            if (view.parent !== originalParent) {
                 (view.parent as? ViewGroup)?.removeView(view)
                 if (view.parent == null) {
                     originalParent.addView(view, originalLp)
@@ -533,14 +699,19 @@ object DualStatusBar {
     private fun restoreContainerLp(view: View?) {
         if (view == null) return
         val original = originalContainerLpMap[view]
-        if (original != null) {
-            view.layoutParams = RelativeLayout.LayoutParams(original as RelativeLayout.LayoutParams)
+        if (original is RelativeLayout.LayoutParams) {
+            val current = view.layoutParams as? RelativeLayout.LayoutParams
+            if (current != null && (current.height != original.height || current.topMargin != original.topMargin)) {
+                view.layoutParams = RelativeLayout.LayoutParams(original)
+            }
         } else {
             (view.layoutParams as? RelativeLayout.LayoutParams)?.let { lp ->
-                lp.height = ViewGroup.LayoutParams.MATCH_PARENT
-                lp.topMargin = 0
-                lp.removeRule(RelativeLayout.ALIGN_PARENT_TOP)
-                view.layoutParams = lp
+                if (lp.height != ViewGroup.LayoutParams.MATCH_PARENT || lp.topMargin != 0) {
+                    lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+                    lp.topMargin = 0
+                    lp.removeRule(RelativeLayout.ALIGN_PARENT_TOP)
+                    view.layoutParams = lp
+                }
             }
         }
     }
