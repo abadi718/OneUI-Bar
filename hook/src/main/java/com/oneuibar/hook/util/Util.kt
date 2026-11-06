@@ -7,6 +7,8 @@ import android.util.Log
 import io.github.libxposed.api.XposedModule
 import java.lang.reflect.Method
 
+const val DEBUG = false
+
 @SuppressLint("DiscouragedPrivateApi")
 private val attachMethod: Method = Application::class.java.getDeclaredMethod("attach", Context::class.java)
 
@@ -26,7 +28,7 @@ fun afterAttachTry(canRunAction: Boolean = true, action: Context.() -> Unit) {
             try {
                 action()
             } catch (t: Throwable) {
-                xlog(t)
+                if (DEBUG) xlog(t)
             }
         }
     }
@@ -38,6 +40,9 @@ fun xlog(
     throwable: Throwable? = null,
     priority: Int = Log.ERROR
 ) {
+    // Zero I/O overhead in production: short-circuit immediately
+    if (!DEBUG) return
+
     val moduleTag = "[OneUIBar]"
     val topBorder = "┌────────────────────────────────────────────────────────"
     val linePrefix = "│ "
