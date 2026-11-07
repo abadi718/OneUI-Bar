@@ -65,6 +65,10 @@ object DualStatusBar {
     private var lastObservedRotation: Int = -1
 
     // Cached resource IDs (Resolved once, eliminating repeated Resources.getIdentifier scans)
+    private var idFrameworkStatusBarHeight: Int = 0
+    private var idFrameworkStatusBarHeightPortrait: Int = 0
+    private var idSystemUIStatusBarHeight: Int = 0
+
     private var idContents: Int = 0
     private var idLeftContainer: Int = 0
     private var idCenterContainer: Int = 0
@@ -105,17 +109,29 @@ object DualStatusBar {
         if (param.packageName != Package.SYSTEMUI) return@afterAttach
         currentPreference = initialPreference
 
-        // Register broadcast listener for live settings updates without reboot (deduplicated)
+        // Initialize resource IDs and cached heights immediately
+        ensureResourceIds(this)
+        updateCachedHeights(this, initialPreference)
+        val port = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        isPortrait = port
+
+        // Register broadcast listener for live settings updates without reboot
         registerPreferenceReceiver(this)
 
         // 1. Hook SystemBarUtils to resize the status bar window in WindowManager & insets
         hookSystemBarUtils()
 
-        // 2. Hook Samsung's IndicatorBasicGardener to handle layout & dimension changes
+        // 2. Hook Resources.getDimensionPixelSize to return expanded height for status_bar_height
+        hookResources()
+
+        // 3. Hook Samsung's IndicatorBasicGardener to handle layout & dimension changes
         hookIndicatorGardener()
 
-        // 3. Hook PhoneStatusBarViewController to attach and configure dual rows
+        // 4. Hook PhoneStatusBarViewController to attach and configure dual rows
         hookPhoneStatusBarViewController()
+
+        // 5. Hook PhoneStatusBarView.onConfigurationChanged to handle rotation cleanly
+        hookPhoneStatusBarView()
     }
 
     context(xposedModule: XposedModule)
@@ -134,10 +150,11 @@ object DualStatusBar {
                     phoneStatusBarViewRef?.get()?.let { statusBarView ->
                         val viewContext = statusBarView.context ?: return@let
                         updateCachedHeights(viewContext, newPref)
-                        invalidateAppliedState()
+                        val port = viewContext.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+                        isPortrait = port
 
                         statusBarView.post {
-                            applyDualStatusBarLayout(statusBarView, currentPreference, isPortrait)
+                            enforceDualStatusBarBounds(statusBarView, currentPreference, port)
                         }
                     }
                 }
@@ -162,8 +179,11 @@ object DualStatusBar {
                 systemBarUtilsClass.getDeclaredMethod("getStatusBarHeight", Context::class.java)
             ).intercept { chain ->
                 val pref = currentPreference
-                // Fast path: return pre-calculated height directly without calling chain.proceed() or querying resources
-                if (pref.enableDualStatusBar && isPortrait && cachedTotalHeightPx > 0) {
+                if (!pref.enableDualStatusBar) return@intercept chain.proceed()
+
+                val context = chain.args[0] as? Context ?: return@intercept chain.proceed()
+                val port = context.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+                if (port && cachedTotalHeightPx > 0) {
                     return@intercept cachedTotalHeightPx
                 }
                 chain.proceed()
@@ -177,16 +197,44 @@ object DualStatusBar {
                 )
             ).intercept { chain ->
                 val pref = currentPreference
+                if (!pref.enableDualStatusBar) return@intercept chain.proceed()
+
                 val rotation = chain.args[1] as Int
                 val port = (rotation == Surface.ROTATION_0 || rotation == Surface.ROTATION_180)
-                // Fast path: zero allocations and zero reflection
-                if (pref.enableDualStatusBar && port && cachedTotalHeightPx > 0) {
+                if (port && cachedTotalHeightPx > 0) {
                     return@intercept cachedTotalHeightPx
                 }
                 chain.proceed()
             }
         } catch (t: Throwable) {
             if (DEBUG) android.util.Log.e(TAG, "hookSystemBarUtils error", t)
+        }
+    }
+
+    context(xposedModule: XposedModule, param: XposedModuleInterface.PackageReadyParam)
+    private fun hookResources() {
+        try {
+            val resourcesClass = param.classLoader.loadClass("android.content.res.Resources")
+            xposedModule.hook(
+                resourcesClass.getDeclaredMethod("getDimensionPixelSize", Int::class.javaPrimitiveType)
+            ).intercept { chain ->
+                val resId = chain.args[0] as Int
+                if (resId != 0 && (resId == idFrameworkStatusBarHeight ||
+                                    resId == idFrameworkStatusBarHeightPortrait ||
+                                    resId == idSystemUIStatusBarHeight)) {
+                    val pref = currentPreference
+                    if (pref.enableDualStatusBar) {
+                        val res = chain.thisObject as? android.content.res.Resources
+                        val port = res?.configuration?.orientation == Configuration.ORIENTATION_PORTRAIT
+                        if (port && cachedTotalHeightPx > 0) {
+                            return@intercept cachedTotalHeightPx
+                        }
+                    }
+                }
+                chain.proceed()
+            }
+        } catch (t: Throwable) {
+            if (DEBUG) android.util.Log.e(TAG, "hookResources error", t)
         }
     }
 
@@ -242,20 +290,33 @@ object DualStatusBar {
                     fieldModelTotalHeight?.setInt(model, cachedTotalHeightPx)
                 }
 
-                // Layout state management: only run layout mutations if orientation changed
-                if (lastObservedRotation != rotation) {
+                val rotationChanged = (lastObservedRotation != rotation)
+                if (rotationChanged) {
                     lastObservedRotation = rotation
+                }
+
+                // Proceed with Samsung's updateGarden execution
+                val result = chain.proceed()
+
+                // Enforce container heights and clipping after Samsung's updateGarden finishes
+                if (pref.enableDualStatusBar && port) {
                     phoneStatusBarViewRef?.get()?.let { sbView ->
-                        applyDualStatusBarLayout(sbView, pref, port)
+                        if (rotationChanged) {
+                            enforceDualStatusBarBounds(sbView, pref, port)
+                            sbView.post {
+                                enforceDualStatusBarBounds(sbView, pref, port)
+                            }
+                        } else if (isRow2Position(pref.nowBarPosition) && !isNowBarInTargetSlot) {
+                            checkNowBarPlacement(sbView, pref)
+                        }
                     }
-                } else if (pref.enableDualStatusBar && port && isRow2Position(pref.nowBarPosition) && !isNowBarInTargetSlot) {
-                    // Check for late appearance of Now Bar chip (runs at most once until found)
+                } else if (rotationChanged) {
                     phoneStatusBarViewRef?.get()?.let { sbView ->
-                        checkNowBarPlacement(sbView, pref)
+                        applyDualStatusBarLayout(sbView, pref, false)
                     }
                 }
 
-                chain.proceed()
+                result
             }
         } catch (t: Throwable) {
             if (DEBUG) android.util.Log.e(TAG, "hookIndicatorGardener error", t)
@@ -287,7 +348,7 @@ object DualStatusBar {
                             updateCachedHeights(context, currentPreference)
                             val port = context.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
                             isPortrait = port
-                            applyDualStatusBarLayout(statusBarView, currentPreference, port)
+                            enforceDualStatusBarBounds(statusBarView, currentPreference, port)
                         }
                     }
                 } catch (t: Throwable) {
@@ -297,6 +358,42 @@ object DualStatusBar {
             }
         } catch (t: Throwable) {
             if (DEBUG) android.util.Log.e(TAG, "hookPhoneStatusBarViewController error", t)
+        }
+    }
+
+    context(xposedModule: XposedModule, param: XposedModuleInterface.PackageReadyParam)
+    private fun hookPhoneStatusBarView() {
+        try {
+            val phoneStatusBarViewClass = param.classLoader
+                .loadClass("com.android.systemui.statusbar.phone.PhoneStatusBarView")
+
+            xposedModule.hook(
+                phoneStatusBarViewClass.getDeclaredMethod("onConfigurationChanged", Configuration::class.java)
+            ).intercept { chain ->
+                val result = chain.proceed()
+                try {
+                    val statusBarView = chain.thisObject as? ViewGroup ?: return@intercept result
+                    val config = chain.args[0] as? Configuration ?: return@intercept result
+                    val port = config.orientation == Configuration.ORIENTATION_PORTRAIT
+                    isPortrait = port
+                    val pref = currentPreference
+
+                    if (pref.enableDualStatusBar && port) {
+                        enforceDualStatusBarBounds(statusBarView, pref, port)
+                        // Post-rotation layout refresh to ensure SystemUI's native async passes don't overwrite it
+                        statusBarView.post {
+                            enforceDualStatusBarBounds(statusBarView, pref, port)
+                        }
+                    } else {
+                        applyDualStatusBarLayout(statusBarView, pref, port)
+                    }
+                } catch (t: Throwable) {
+                    if (DEBUG) xlog(t)
+                }
+                result
+            }
+        } catch (t: Throwable) {
+            if (DEBUG) android.util.Log.e(TAG, "hookPhoneStatusBarView error", t)
         }
     }
 
@@ -312,6 +409,11 @@ object DualStatusBar {
 
     private fun ensureResourceIds(context: Context) {
         if (idContents != 0) return
+        val res = context.resources
+        idFrameworkStatusBarHeight = res.getIdentifier("status_bar_height", "dimen", "android")
+        idFrameworkStatusBarHeightPortrait = res.getIdentifier("status_bar_height_portrait", "dimen", "android")
+        idSystemUIStatusBarHeight = res.getIdentifier("status_bar_height", "dimen", context.packageName)
+
         idContents = getId(context, "status_bar_contents", 0x7e0a0d58)
         idLeftContainer = getId(context, "status_bar_left_container", 0x7e0a0d5d)
         idCenterContainer = getId(context, "status_bar_center_container", 0x7e0a0d56)
@@ -350,6 +452,75 @@ object DualStatusBar {
                 isNowBarInTargetSlot = true
             }
         }
+    }
+
+    /**
+     * Enforces that PhoneStatusBarView, status_bar_contents, and all parent ViewGroups
+     * are expanded to the full 2-line height and that clipping is completely disabled.
+     */
+    fun enforceDualStatusBarBounds(
+        statusBarView: ViewGroup,
+        pref: Preference,
+        isPort: Boolean
+    ) {
+        if (!pref.enableDualStatusBar || !isPort) return
+        val context = statusBarView.context ?: return
+        ensureResourceIds(context)
+        updateCachedHeights(context, pref)
+
+        val totalHeight = cachedTotalHeightPx
+        if (totalHeight <= 0) return
+
+        // 1. Enforce height and disable clipping on PhoneStatusBarView
+        val sbLp = statusBarView.layoutParams
+        if (sbLp != null && sbLp.height != totalHeight) {
+            sbLp.height = totalHeight
+            statusBarView.layoutParams = sbLp
+        }
+        statusBarView.clipChildren = false
+        statusBarView.clipToPadding = false
+
+        // 2. Enforce height and zero margins on status_bar_contents
+        val contents = statusBarView.findViewById<ViewGroup>(idContents)
+        if (contents != null) {
+            val contentsLp = contents.layoutParams as? ViewGroup.MarginLayoutParams
+            if (contentsLp != null) {
+                var changed = false
+                if (contentsLp.height != totalHeight) {
+                    contentsLp.height = totalHeight
+                    changed = true
+                }
+                if (contentsLp.topMargin != 0) {
+                    contentsLp.topMargin = 0
+                    changed = true
+                }
+                if (contentsLp.bottomMargin != 0) {
+                    contentsLp.bottomMargin = 0
+                    changed = true
+                }
+                if (changed) {
+                    contents.layoutParams = contentsLp
+                }
+            }
+            contents.clipChildren = false
+            contents.clipToPadding = false
+        }
+
+        // 3. Disable clipping on all parent ViewGroups up to window decor (e.g. StatusBarWindowView)
+        var p = statusBarView.parent
+        while (p is ViewGroup) {
+            p.clipChildren = false
+            p.clipToPadding = false
+            if (p.id == android.R.id.content) break
+            p = p.parent
+        }
+
+        // 4. Force re-application of dual status bar layout (bypass memoized state)
+        invalidateAppliedState()
+        applyDualStatusBarLayout(statusBarView, pref, isPort)
+
+        statusBarView.requestLayout()
+        statusBarView.invalidate()
     }
 
     fun applyDualStatusBarLayout(
@@ -403,6 +574,13 @@ object DualStatusBar {
                 restoreContainerLp(centerContainer)
                 restoreContainerLp(rightContainer)
 
+                // Restore contents and statusBarView layout params
+                val contentsLp = contents.layoutParams
+                if (contentsLp != null && contentsLp.height != ViewGroup.LayoutParams.MATCH_PARENT) {
+                    contentsLp.height = ViewGroup.LayoutParams.MATCH_PARENT
+                    contents.layoutParams = contentsLp
+                }
+
                 lastAppliedEnabled = pref.enableDualStatusBar
                 lastAppliedIsPortrait = isPortrait
                 lastAppliedTopHeightPx = cachedTopHeightPx
@@ -417,6 +595,48 @@ object DualStatusBar {
             // --- DUAL STATUS BAR ACTIVE ---
             val topHeightPx = cachedTopHeightPx
             val bottomHeightPx = cachedBottomHeightPx
+            val totalHeight = topHeightPx + bottomHeightPx
+
+            // Enforce height and clipping on PhoneStatusBarView
+            statusBarView.clipChildren = false
+            statusBarView.clipToPadding = false
+            val sbLp = statusBarView.layoutParams
+            if (sbLp != null && sbLp.height != totalHeight) {
+                sbLp.height = totalHeight
+                statusBarView.layoutParams = sbLp
+            }
+
+            // Enforce height and zero margins on status_bar_contents
+            contents.clipChildren = false
+            contents.clipToPadding = false
+            val contentsLp = contents.layoutParams as? ViewGroup.MarginLayoutParams
+            if (contentsLp != null) {
+                var changed = false
+                if (contentsLp.height != totalHeight) {
+                    contentsLp.height = totalHeight
+                    changed = true
+                }
+                if (contentsLp.topMargin != 0) {
+                    contentsLp.topMargin = 0
+                    changed = true
+                }
+                if (contentsLp.bottomMargin != 0) {
+                    contentsLp.bottomMargin = 0
+                    changed = true
+                }
+                if (changed) {
+                    contents.layoutParams = contentsLp
+                }
+            }
+
+            // Disable clipping on all parent ViewGroups up to window decor
+            var p = statusBarView.parent
+            while (p is ViewGroup) {
+                p.clipChildren = false
+                p.clipToPadding = false
+                if (p.id == android.R.id.content) break
+                p = p.parent
+            }
 
             // 1. Constrain Samsung native Row 1 containers (Guarded against layout thrashing)
             updateContainerLpIfNeeded(
@@ -468,6 +688,8 @@ object DualStatusBar {
                 contents.addView(bottomRow)
                 setupBottomRowSlots(context, bottomRow)
             } else {
+                bottomRow.clipChildren = false
+                bottomRow.clipToPadding = false
                 val lp = (bottomRow.layoutParams as? RelativeLayout.LayoutParams)
                     ?: RelativeLayout.LayoutParams(RelativeLayout.LayoutParams.MATCH_PARENT, bottomHeightPx)
                 if (lp.height != bottomHeightPx || lp.topMargin != topHeightPx) {
