@@ -1,9 +1,0 @@
-com.oneuibar.common-pngs-0 /home/faisal/Documents/OneUI Bar/common/build/generated/res/pngs/debug
-com.oneuibar.common-updated_navigation_xml-1 /home/faisal/Documents/OneUI Bar/common/build/generated/updated_navigation_xml/debug
-com.oneuibar.common-mergeDebugResources-2 /home/faisal/Documents/OneUI Bar/common/build/intermediates/incremental/debug/mergeDebugResources/merged.dir
-com.oneuibar.common-mergeDebugResources-3 /home/faisal/Documents/OneUI Bar/common/build/intermediates/incremental/debug/mergeDebugResources/stripped.dir
-com.oneuibar.common-debug-4 /home/faisal/Documents/OneUI Bar/common/build/intermediates/merged_res/debug/mergeDebugResources
-com.oneuibar.common-debug-5 /home/faisal/Documents/OneUI Bar/common/build/intermediates/packaged_res/debug/packageDebugResources
-com.oneuibar.common-debug-6 /home/faisal/Documents/OneUI Bar/common/src/debug/res
-com.oneuibar.common-main-7 /home/faisal/Documents/OneUI Bar/common/src/main/res
-gradleHome-0 /home/faisal/.gradle

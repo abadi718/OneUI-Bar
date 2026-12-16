@@ -27,4 +27,9 @@
     <string name="item_notifications">Current notifications</string>
     <string name="item_status_icons">Status Icons</string>
     <string name="select_position">Select Position</string>
+
+    <!-- Credits -->
+    <string name="credit_developer">Created by abadi718</string>
+    <string name="credit_github">GitHub: github.com/abadi718</string>
+    <string name="credit_github_url">https://github.com/abadi718</string>
 </resources>

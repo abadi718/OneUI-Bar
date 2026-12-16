@@ -3,7 +3,8 @@
 /local.properties
 /.idea/
 .DS_Store
-/build
+build/
+Ref/
 /captures
 .externalNativeBuild
 .cxx

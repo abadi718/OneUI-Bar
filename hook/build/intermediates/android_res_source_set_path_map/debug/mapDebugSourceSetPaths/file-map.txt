@@ -1,9 +1,0 @@
-com.oneuibar.hook-pngs-0 /home/faisal/Documents/OneUI Bar/hook/build/generated/res/pngs/debug
-com.oneuibar.hook-updated_navigation_xml-1 /home/faisal/Documents/OneUI Bar/hook/build/generated/updated_navigation_xml/debug
-com.oneuibar.hook-mergeDebugResources-2 /home/faisal/Documents/OneUI Bar/hook/build/intermediates/incremental/debug/mergeDebugResources/merged.dir
-com.oneuibar.hook-mergeDebugResources-3 /home/faisal/Documents/OneUI Bar/hook/build/intermediates/incremental/debug/mergeDebugResources/stripped.dir
-com.oneuibar.hook-debug-4 /home/faisal/Documents/OneUI Bar/hook/build/intermediates/merged_res/debug/mergeDebugResources
-com.oneuibar.hook-debug-5 /home/faisal/Documents/OneUI Bar/hook/build/intermediates/packaged_res/debug/packageDebugResources
-com.oneuibar.hook-debug-6 /home/faisal/Documents/OneUI Bar/hook/src/debug/res
-com.oneuibar.hook-main-7 /home/faisal/Documents/OneUI Bar/hook/src/main/res
-gradleHome-0 /home/faisal/.gradle
